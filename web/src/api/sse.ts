@@ -1,12 +1,13 @@
 import { authHeaders, buildUrl, toHttpError } from './client';
 import { handleUnauthorized } from './auth';
-import type { AppliedRule, Conditions, DocumentVersion, DonePayload, ToolStep } from './types';
+import type { AppliedRule, Conditions, DocumentVersion, DonePayload, RetrievedItem, ToolStep } from './types';
 
 // POST + Authorization 헤더가 필요해 EventSource 대신 fetch + ReadableStream 으로 SSE 를 읽는다.
 
 export type StreamEvent =
   | { event: 'meta'; data: { userTurnId: string; conversationId: string } }
   | { event: 'context'; data: { rules: AppliedRule[] } }
+  | { event: 'knowledge'; data: { items: RetrievedItem[] } }
   | { event: 'thinking'; data: { text: string } }
   | { event: 'tool'; data: ToolStep }
   | { event: 'text'; data: { text: string } }

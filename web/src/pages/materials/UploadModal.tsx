@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { api, errorMessage } from '../../api/client';
-import type { MaterialKind, MaterialSummary } from '../../api/types';
+import type { DifficultyLevel, DifficultyMode, MaterialKind, MaterialOrigin, MaterialSummary } from '../../api/types';
 import { LabelPicker } from '../../components/pickers';
 import { Button, ErrorBanner, Field, Modal, Segmented, Toggle, inputClass, textareaClass } from '../../components/ui';
-import { MATERIAL_KINDS, MATERIAL_KIND_LABEL } from '../../lib/labels';
+import { DIFFICULTY_LEVELS, DIFFICULTY_LEVEL_LABELS, MATERIAL_KINDS, MATERIAL_KIND_LABEL, ORIGINS, ORIGIN_LABELS } from '../../lib/labels';
 
 const ACCEPT = '.pdf,.docx,.txt,.md,.markdown,application/pdf,text/plain,text/markdown';
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -26,6 +26,10 @@ export function UploadModal({
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [isExam, setIsExam] = useState(false);
   const [autoLabel, setAutoLabel] = useState(true);
+  const [origin, setOrigin] = useState<MaterialOrigin | ''>('');
+  const [examYear, setExamYear] = useState('');
+  const [difficultyMode, setDifficultyMode] = useState<DifficultyMode>('AUTO');
+  const [difficultyManual, setDifficultyManual] = useState<DifficultyLevel>('MEDIUM');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +40,10 @@ export function UploadModal({
     setDescription('');
     setLabelIds([]);
     setIsExam(false);
+    setOrigin('');
+    setExamYear('');
+    setDifficultyMode('AUTO');
+    setDifficultyManual('MEDIUM');
     setError(null);
   };
 
@@ -45,6 +53,7 @@ export function UploadModal({
   };
 
   const valid = title.trim() && (source === 'file' ? !!file : text.trim().length > 0);
+  const year = Number.parseInt(examYear, 10);
 
   const submit = async () => {
     if (!valid) return;
@@ -64,6 +73,10 @@ export function UploadModal({
         labelIds,
         isExam,
         autoLabel,
+        origin: origin || null,
+        examYear: Number.isFinite(year) ? year : null,
+        difficultyMode,
+        difficultyManual: difficultyMode === 'MANUAL' ? difficultyManual : null,
       });
       reset();
       onUploaded(m);
@@ -141,6 +154,48 @@ export function UploadModal({
         <div className="space-y-1">
           <span className="text-xs font-medium text-slate-500">라벨 (자료 전체에 붙음)</span>
           <LabelPicker value={labelIds} onChange={setLabelIds} />
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="출처" hint="에이전트 검색 범위·가중치에 쓰입니다">
+            <select value={origin} onChange={(e) => setOrigin(e.target.value as MaterialOrigin | '')} className={`${inputClass} w-full`}>
+              <option value="">지정 안 함</option>
+              {ORIGINS.map((o) => (
+                <option key={o} value={o}>
+                  {ORIGIN_LABELS[o]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="연도 (선택)">
+            <input type="number" value={examYear} onChange={(e) => setExamYear(e.target.value)} placeholder="예: 2025" className={`${inputClass} w-full`} />
+          </Field>
+          <div className="space-y-1">
+            <span className="text-xs font-medium text-slate-500">난이도</span>
+            <div className="flex flex-col gap-1 text-sm text-slate-700">
+              <label className="flex items-center gap-1.5">
+                <input type="radio" name="difficulty-mode" checked={difficultyMode === 'AUTO'} onChange={() => setDifficultyMode('AUTO')} />
+                자동 추정 (성적·유사 문항)
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="radio" name="difficulty-mode" checked={difficultyMode === 'MANUAL'} onChange={() => setDifficultyMode('MANUAL')} />
+                직접 지정
+                {difficultyMode === 'MANUAL' && (
+                  <select
+                    value={difficultyManual}
+                    onChange={(e) => setDifficultyManual(e.target.value as DifficultyLevel)}
+                    aria-label="난이도 단계"
+                    className={`${inputClass} text-xs py-0.5`}
+                  >
+                    {DIFFICULTY_LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {DIFFICULTY_LEVEL_LABELS[l]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </label>
+            </div>
+          </div>
         </div>
         <div className="space-y-2.5 bg-slate-50 rounded-lg p-3">
           <div className="flex items-center gap-3">

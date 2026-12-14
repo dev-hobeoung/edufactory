@@ -1,8 +1,13 @@
 import type {
+  AgentType,
   ChunkType,
   Confidence,
+  ContextLayer,
+  DifficultyBasis,
+  DifficultyLevel,
   DocumentStatus,
   MaterialKind,
+  MaterialOrigin,
   MaterialStatus,
   OutputKind,
   QuestionType,
@@ -102,6 +107,8 @@ export const RULE_FIELD_LABEL: Record<RuleField, string> = {
   materials: '참고 자료',
   audience: '대상',
   request: '요청 문장',
+  agent: '에이전트',
+  category: '카테고리',
 };
 export const RULE_FIELDS = Object.keys(RULE_FIELD_LABEL) as RuleField[];
 export const RULE_OP_LABEL: Record<RuleOp, string> = { any: '하나라도 포함', all: '모두 포함', none: '포함하지 않음' };
@@ -118,3 +125,51 @@ export const CREATIVITY_HINTS = [
 
 export const DEFAULT_LABEL_COLOR = '#6366f1';
 export const LABEL_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#64748b'];
+
+// ── 에이전트 · 컨텍스트 · 지식 ──
+export const AGENT_TYPE_LABELS: Record<AgentType, string> = { MAKER: '제작자', GRADER: '채점자' };
+export const AGENT_TYPES = Object.keys(AGENT_TYPE_LABELS) as AgentType[];
+export const AGENT_TYPE_TONE: Record<AgentType, string> = {
+  MAKER: 'bg-indigo-50 text-indigo-700',
+  GRADER: 'bg-purple-50 text-purple-700',
+};
+
+export const ORIGIN_LABELS: Record<MaterialOrigin, string> = { PAST: '기출', MOCK: '모의', INHOUSE: '자체', EXTERNAL: '외부' };
+export const ORIGINS = Object.keys(ORIGIN_LABELS) as MaterialOrigin[];
+export const ORIGIN_TONE: Record<MaterialOrigin, string> = {
+  PAST: 'bg-blue-50 text-blue-700',
+  MOCK: 'bg-purple-50 text-purple-700',
+  INHOUSE: 'bg-white text-slate-600 border border-slate-300',
+  EXTERNAL: 'bg-amber-50 text-amber-700',
+};
+
+export const DIFFICULTY_LEVEL_LABELS: Record<DifficultyLevel, string> = { HARD: '어려움', MEDIUM: '보통', EASY: '쉬움' };
+export const DIFFICULTY_LEVELS = Object.keys(DIFFICULTY_LEVEL_LABELS) as DifficultyLevel[];
+export const DIFFICULTY_BASIS_LABELS: Record<DifficultyBasis, string> = { MEASURED: '실측', PROXY: '추정', MANUAL: '수동' };
+
+export const CONTEXT_LAYER_CODE: Record<ContextLayer, string> = { COMMON: 'L0', ROLE: 'L1', CATEGORY: 'L2', AGENT: 'L3' };
+export const CONTEXT_LAYER_LABEL: Record<ContextLayer, string> = {
+  COMMON: '공통',
+  ROLE: '역할',
+  CATEGORY: '카테고리',
+  AGENT: '개별',
+};
+/** 조립 미리보기의 층 배지 색 (slate / indigo / blue / purple) */
+export const CONTEXT_LAYER_TONE: Record<ContextLayer, string> = {
+  COMMON: 'bg-slate-100 text-slate-700',
+  ROLE: 'bg-indigo-50 text-indigo-700',
+  CATEGORY: 'bg-blue-50 text-blue-700',
+  AGENT: 'bg-purple-50 text-purple-700',
+};
+/** 그 층이 공유되는 범위 */
+export const CONTEXT_LAYER_SCOPE: Record<ContextLayer, string> = {
+  COMMON: '모든 에이전트 공유',
+  ROLE: '같은 역할 공유',
+  CATEGORY: '같은 카테고리 공유',
+  AGENT: '이 에이전트만',
+};
+export const CONTEXT_LAYERS: ContextLayer[] = ['COMMON', 'ROLE', 'CATEGORY', 'AGENT'];
+
+export const MODEL_LABEL: Record<string, string> = { 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5' };
+export const MODEL_OPTIONS = ['claude-opus-5-5', 'claude-sonnet-5-5'];
+export const EFFORT_OPTIONS = ['low', 'medium', 'high', 'xhigh'];

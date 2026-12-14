@@ -165,15 +165,24 @@ function CondChip({ label, value, onClick }: { label: string; value: string | nu
   );
 }
 
+function sameIdSet(a: string[], b: string[]): boolean {
+  const x = [...a].sort();
+  const y = [...b].sort();
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+}
+
 export function ConditionEditor({
   value,
   onChange,
   requestText,
+  categoryLabelIds = null,
 }: {
   value: Conditions;
   onChange: (c: Conditions) => void;
   /** 미리보기에 쓸 지금 입력 중인 요청 */
   requestText: string;
+  /** 에이전트 카테고리의 라벨 집합 — 라벨 조건이 이것과 같으면 "(카테고리)" 표시 */
+  categoryLabelIds?: string[] | null;
 }) {
   const { data: labels = [] } = useLabels();
   const [open, setOpen] = useState(false);
@@ -200,7 +209,10 @@ export function ConditionEditor({
     }
   };
 
-  const labelText = conditionsLabel({ ...EMPTY_CONDITIONS, labelIds: value.labelIds }, labels)[0] ?? null;
+  const baseLabelText = conditionsLabel({ ...EMPTY_CONDITIONS, labelIds: value.labelIds }, labels)[0] ?? null;
+  const fromCategory =
+    !!baseLabelText && !!categoryLabelIds && categoryLabelIds.length > 0 && sameIdSet(value.labelIds, categoryLabelIds);
+  const labelText = baseLabelText ? `${baseLabelText}${fromCategory ? ' (카테고리)' : ''}` : null;
   const show = () => setOpen(true);
 
   return (

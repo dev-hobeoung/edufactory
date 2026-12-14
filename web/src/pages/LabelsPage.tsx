@@ -10,6 +10,9 @@ import { DEFAULT_LABEL_COLOR, LABEL_COLORS } from '../lib/labels';
 import { groupLabels, useLabels } from '../lib/queries';
 import { useToast } from '../lib/toast';
 
+const LABELS_SUB =
+  "라벨은 '그룹 · 이름' 쌍입니다 (예: 과목 · 수학, 학년 · 고2, 단원 · 미분, 출처 · 교과서). 자료·청크에 붙여 검색 범위와 컨텍스트 규칙 조건, 카테고리 집합으로 씁니다.";
+
 function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   return (
     <div className="flex gap-1" role="radiogroup" aria-label="색">
@@ -88,7 +91,8 @@ function LabelForm({
   );
 }
 
-export default function LabelsPage() {
+/** 라벨 만들기·목록 — 공통 › 라벨 탭에 끼워 넣는 본문 */
+export function LabelsContent() {
   const qc = useQueryClient();
   const toast = useToast();
   const { data: labels = [], isLoading, error: loadError, refetch } = useLabels();
@@ -156,11 +160,8 @@ export default function LabelsPage() {
     );
 
   return (
-    <Page>
-      <PageHeader
-        title="라벨"
-        sub="라벨은 '그룹 · 이름' 쌍입니다 (예: 과목 · 수학, 학년 · 고2, 단원 · 미분, 출처 · 교과서). 자료·청크에 붙여 검색 범위와 컨텍스트 규칙 조건으로 씁니다."
-      />
+    <div className="space-y-4">
+      <div className="text-xs text-slate-500">{LABELS_SUB}</div>
       <Card className="p-4 space-y-2">
         <div className="text-sm font-semibold text-slate-700">새 라벨</div>
         <LabelForm
@@ -190,6 +191,16 @@ export default function LabelsPage() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 단독 화면 (공통 › 라벨 탭으로 이동했지만 호환을 위해 남긴다) */
+export default function LabelsPage() {
+  return (
+    <Page>
+      <PageHeader title="라벨" sub={LABELS_SUB} />
+      <LabelsContent />
     </Page>
   );
 }

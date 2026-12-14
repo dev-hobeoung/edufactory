@@ -112,7 +112,7 @@ export default function DocumentDetailPage() {
               {doc.totalScore !== null ? ` · 총점 ${doc.totalScore}` : ''}
             </span>
             {doc.conversationId && (
-              <Link to={`/studio/${doc.conversationId}`} className="text-indigo-600 hover:underline">
+              <Link to={`/sessions/${doc.conversationId}`} className="text-indigo-600 hover:underline">
                 대화로 이어서 고치기
               </Link>
             )}
