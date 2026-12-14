@@ -15,14 +15,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class ContextRuleController {
 
   private final ContextRuleService rules;
+  private final CategoryService categories;
 
-  public ContextRuleController(ContextRuleService rules) {
+  public ContextRuleController(ContextRuleService rules, CategoryService categories) {
     this.rules = rules;
+    this.categories = categories;
   }
 
+  /** 조건이 어떤 카테고리의 라벨 집합과 같으면 matchingCategoryId 로 알려 준다 (「컨텍스트로 옮기기」 안내) */
   @GetMapping("/context-rules")
   public List<ContextRule> list() {
-    return rules.list();
+    return rules.list().stream().map(r -> r.withMatchingCategory(categories.categoryMatching(r))).toList();
   }
 
   @PostMapping("/context-rules")
@@ -41,11 +44,11 @@ public class ContextRuleController {
     return ResponseEntity.noContent().build();
   }
 
-  public record PreviewRequest(Conditions conditions, String text) {}
+  public record PreviewRequest(Conditions conditions, String text, UUID agentId, UUID categoryId) {}
 
   @PostMapping("/context-rules/preview")
   public ContextRuleService.Result preview(@RequestBody PreviewRequest req) {
     return rules.apply(req.conditions() == null ? Conditions.empty() : req.conditions(),
-        req.text() == null ? "" : req.text());
+        req.text() == null ? "" : req.text(), req.agentId(), req.categoryId());
   }
 }

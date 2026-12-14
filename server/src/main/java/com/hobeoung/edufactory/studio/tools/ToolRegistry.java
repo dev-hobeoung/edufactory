@@ -35,6 +35,7 @@ public class ToolRegistry {
 
   private final Map<String, AgentTool> tools = new LinkedHashMap<>();
   private final List<ToolUnion> definitions;
+  private final List<ToolUnion> graderDefinitions;
   private final EduProperties.Ai ai;
 
   public ToolRegistry(List<AgentTool> beans, EduProperties props) {
@@ -47,6 +48,13 @@ public class ToolRegistry {
       defs.add(ToolUnion.ofTool(definition(tool)));
     }
     this.definitions = List.copyOf(defs);
+    List<ToolUnion> graderDefs = new ArrayList<>();
+    for (AgentTool tool : sorted) {
+      if (!MAKER_ONLY.contains(tool.name())) {
+        graderDefs.add(ToolUnion.ofTool(definition(tool)));
+      }
+    }
+    this.graderDefinitions = List.copyOf(graderDefs);
   }
 
   public List<ToolUnion> definitions() {
@@ -55,13 +63,21 @@ public class ToolRegistry {
 
   /** 대화 생성 요청에 보낼 도구 — 자료 도구 + (켜져 있으면) 웹 검색 */
   public List<ToolUnion> definitions(String model) {
+    return definitions(model, false);
+  }
+
+  /** 채점자 에이전트는 산출물 제출·난이도 예측 도구를 빼고 보낸다 (이름순 유지) */
+  public List<ToolUnion> definitions(String model, boolean grader) {
+    List<ToolUnion> base = grader ? graderDefinitions : definitions;
     if (!ai.webSearchEnabled()) {
-      return definitions;
+      return base;
     }
-    List<ToolUnion> all = new ArrayList<>(definitions);
+    List<ToolUnion> all = new ArrayList<>(base);
     all.add(webSearch(model, ai.webSearchMaxUses()));
     return List.copyOf(all);
   }
+
+  private static final java.util.Set<String> MAKER_ONLY = java.util.Set.of("submit_document", "estimate_difficulty");
 
   /** 동적 필터링(20260209)은 Opus·Sonnet 4.6 이후만 받는다 — Haiku 는 기본 변형 */
   static ToolUnion webSearch(String model, int maxUses) {

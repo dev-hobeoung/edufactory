@@ -11,12 +11,18 @@ public final class RuleMatcher {
   private RuleMatcher() {}
 
   public static boolean matches(ContextRule.Condition condition, Conditions c, String requestText) {
+    return matches(condition, c, requestText, null, null);
+  }
+
+  /** 에이전트·카테고리 조건까지 (agent / category 필드는 id 집합 비교) */
+  public static boolean matches(ContextRule.Condition condition, Conditions c, String requestText, UUID agentId,
+      UUID categoryId) {
     if (condition.clauses().isEmpty()) {
       return true;
     }
     boolean any = "ANY".equals(condition.match());
     for (ContextRule.Clause clause : condition.clauses()) {
-      boolean ok = clause(clause, c, requestText);
+      boolean ok = clause(clause, c, requestText, agentId, categoryId);
       if (any && ok) {
         return true;
       }
@@ -28,6 +34,10 @@ public final class RuleMatcher {
   }
 
   static boolean clause(ContextRule.Clause clause, Conditions c, String requestText) {
+    return clause(clause, c, requestText, null, null);
+  }
+
+  static boolean clause(ContextRule.Clause clause, Conditions c, String requestText, UUID agentId, UUID categoryId) {
     String op = clause.op() == null ? "any" : clause.op();
     List<String> values = clause.values();
     if (values.isEmpty()) {
@@ -40,6 +50,8 @@ public final class RuleMatcher {
       case "outputKind" -> set(op, values, c.outputKind() == null ? List.of() : List.of(c.outputKind()));
       case "audience" -> text(op, values, c.audience());
       case "request" -> text(op, values, requestText);
+      case "agent" -> set(op, values, agentId == null ? List.of() : List.of(agentId.toString()));
+      case "category" -> set(op, values, categoryId == null ? List.of() : List.of(categoryId.toString()));
       default -> false;
     };
   }

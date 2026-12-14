@@ -80,8 +80,7 @@ public class FindItemsTool implements AgentTool {
       where.append(" AND c.question_type IN (:qt)");
       p.addValue("qt", types);
     }
-    List<UUID> labelIds = input.has("labelIds") ? ToolViews.uuids(input.get("labelIds"))
-        : ctx.conditions().labelIds();
+    List<UUID> labelIds = input.has("labelIds") ? ToolViews.uuids(input.get("labelIds")) : ctx.defaultLabelIds();
     search.appendLabelFilter(where, p, labelIds);
     String order = switch (input.path("sort").asText("discrimination_desc")) {
       case "rate_asc" -> "st.avg_rate ASC";

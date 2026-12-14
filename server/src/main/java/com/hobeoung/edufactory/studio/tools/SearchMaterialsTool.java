@@ -55,14 +55,19 @@ public class SearchMaterialsTool implements AgentTool {
     if (query == null) {
       return Result.error("query 가 필요합니다");
     }
-    boolean fromConditions = !input.has("labelIds") && !ctx.conditions().labelIds().isEmpty();
-    List<UUID> labelIds = fromConditions ? ctx.conditions().labelIds() : ToolViews.uuids(input.get("labelIds"));
+    boolean fromConditions = !input.has("labelIds") && !ctx.defaultLabelIds().isEmpty();
+    List<UUID> labelIds = fromConditions ? ctx.defaultLabelIds() : ToolViews.uuids(input.get("labelIds"));
     List<SearchService.Hit> hits = search.search(new SearchService.Query(query, labelIds,
         ToolViews.uuids(input.get("materialIds")), ToolViews.strings(input.get("chunkTypes")),
         input.path("examOnly").asBoolean(false), input.path("limit").asInt(8),
         input.path("scoredOnly").asBoolean(false)));
     ArrayNode out = Json.array();
+    int skipped = 0;
     for (SearchService.Hit h : hits) {
+      if (ctx.alreadyRetrieved(h.chunk().id())) {
+        skipped++;
+        continue;
+      }
       ObjectNode n = ToolViews.chunk(h.chunk(), h.materialTitle(), 1500);
       n.put("similarity", h.similarity());
       if (!h.materialLabels().isEmpty()) {
@@ -74,8 +79,12 @@ public class SearchMaterialsTool implements AgentTool {
     if (fromConditions) {
       result.put("labelFilter", "요청 조건의 참고 범위 라벨로 걸렀습니다 (전체 검색은 labelIds: [])");
     }
+    if (skipped > 0) {
+      result.put("note", "이미 <retrieved_knowledge> 에 있는 청크 " + skipped + "개는 뺐습니다");
+    }
     result.set("hits", out);
     long scored = hits.stream().filter(h -> h.chunk().stat() != null).count();
-    return Result.ok(result, "청크 " + hits.size() + "개" + (scored > 0 ? " · 성적 있음 " + scored : ""));
+    return Result.ok(result, "청크 " + out.size() + "개" + (scored > 0 ? " · 성적 있음 " + scored : "")
+        + (skipped > 0 ? " · 근거 지식과 중복 " + skipped + "개 제외" : ""));
   }
 }

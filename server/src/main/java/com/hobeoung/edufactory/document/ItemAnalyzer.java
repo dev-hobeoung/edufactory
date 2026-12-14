@@ -70,6 +70,13 @@ public class ItemAnalyzer {
     return predict(label, scored, prior());
   }
 
+  /** 저장된 벡터로 예측 (난이도 추정 속성 — 임베딩 호출 없음). 같은 자료의 문항은 이웃에서 뺀다 */
+  public DocumentVersion.ItemPrediction predictVector(String label, float[] vector, java.util.UUID excludeMaterial) {
+    List<SearchService.Hit> scored = search.searchVector(vector,
+        new SearchService.Query(null, null, null, List.of("QUESTION"), null, K, true), excludeMaterial);
+    return predict(label, scored, prior());
+  }
+
   static DocumentVersion.ItemPrediction predict(String label, List<SearchService.Hit> hits, double prior) {
     List<DocumentVersion.Neighbor> neighbors = new ArrayList<>();
     double sumW = 0;

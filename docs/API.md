@@ -312,3 +312,55 @@ type SystemStatus = { db: { ok: boolean; error: string | null };
 | `GET /usage` | — | `Usage` |
 | `GET /system/status` | — | `SystemStatus` |
 | `GET /health` | — | `{ ok: true }` (인증 불필요) |
+
+---
+
+## 8. 에이전트 · 컨텍스트 · 카테고리 · 지식 (개편, V2)
+
+세션(대화)은 **에이전트** 아래에 만들고, system 프롬프트는 컨텍스트 4층(L0 공통 · L1 제작/채점 · L2 카테고리 · L3 개별+메모)을
+조립한다. 요청 전에 에이전트의 지식 범위 안에서 근거 청크를 찾아 `<retrieved_knowledge>` 로 붙인다(설정 `knowledge.enabled`).
+
+### 8.1 에이전트 `/agents`
+- `AgentType = MAKER | GRADER`. `KnowledgeScope { labelIds?, kinds?, origins?, yearFrom?, yearTo?, scoredFirst?, chunkTypes?, topK?, minSimilarity?, perSource? }` — null 필드는 카테고리 값을 상속.
+- `AgentSummary { id, seq, name, type, category{id,name,labels[]}|null, contextLayers, sessionCount, memoCount, lastSession{id,sessionNo,title,documentVersion,updatedAt}|null, runningSessionIds[], model, effort, costUsd, status, createdAt, updatedAt }`
+- `AgentDetail = AgentSummary + { knowledgeScope{effective,own,inherited}, context{L0,L1,L2,L3: {contextId,name,version,tokenCount,hasDraft}|null}, memos[], rules[{id,name,priority}], firstSessionId }`
+- `GET /agents?status&q&categoryId&type` · `POST /agents {name, type, categoryId?, individualContext, knowledgeScope?, model?, effort?, importMemoFromAgentId?, createFirstSession=true}` · `GET|PATCH|DELETE /agents/{id}` (PATCH `{name?, knowledgeScope?, model?, effort?, status?, clearModel?}`, DELETE 는 세션 생성 중이면 409 BUSY)
+- `GET /agents/{id}/context` → `{blocks[{layer,name,version,tokens,cacheBreak,contextId}], totalTokens}` · `GET /agents/{id}/context/raw` → `{blocks[{layer,text}]}`
+- `POST /agents/{id}/sessions {title?, conditions?}` → `ConversationSummary` (조건 기본값 = 마지막 세션 → 카테고리 기본 조건)
+- 메모 `Memo { id, agentId, sessionId, sessionNo, kind: SESSION_SUMMARY|MANUAL|IMPORTED, content, tokenCount, pinned, status, createdAt, updatedAt }`:
+  `GET|POST /agents/{id}/memos` · `PATCH|DELETE /agents/{id}/memos/{memoId}` · `POST /agents/{id}/memos/import {fromAgentId, memoIds?}`.
+  결과물이 FINAL 이 되면 세션을 요약해 SESSION_SUMMARY 메모가 자동 생성된다(설정 `memoAutoSummary`, purpose=memo).
+
+### 8.2 카테고리 `/categories`
+- `Category { id, name, description, labelIds[], labels[], defaultConditions, knowledgeScope, contextId, activeVersion, tokenCount, agentCount, status }`
+- `GET /categories?includeArchived` · `POST /categories {name, labelIds[], description?, defaultConditions?, knowledgeScope?}` (빈 L2 v1 활성 생성) · `PATCH|DELETE /categories/{id}` (에이전트가 있으면 ARCHIVED)
+
+### 8.3 컨텍스트 `/contexts`
+- `GET /contexts` → `{common, roles[], categories[], agents[]}` 노드 `{contextId, layer, role, name, activeVersion, tokenCount, hasDraft, categoryId, agentId, agentSeq, agentCount, memoCount}`
+- `GET /contexts/{id}` → 노드 + `{versions[], usedBy[{agentId,seq,name,runningSessions}], caps{limit,warnAt}, suggestions[{type:rule,id,text}]}` (versions 에는 content 없음)
+- `GET /contexts/{id}/versions/{v}` (content 포함) · `POST /contexts/{id}/versions {content, changeNote?}` → 초안 생성/갱신, 상한 초과 400 `CONTEXT_TOO_LARGE`
+- `POST /contexts/{id}/versions/{v}/activate` → `{activeVersion, affectedAgents, runningSessions}` (L0·L1 은 ADMIN) · `POST .../reactivate` (이전 버전 복사 후 활성)
+- `GET /contexts/{id}/diff?from&to` → `{lines[{type: same|add|del, text}]}` · `POST /contexts/preview-tokens {content}` → `{tokens}` · `POST /contexts/{id}/absorb-rule {ruleId}` (규칙 지침을 초안에 붙이고 규칙을 끔)
+- 활성화는 **다음 턴부터** 적용된다. 진행 중 세션의 thinking 블록은 drop_block 으로 버려지고 캐시가 새로 쓰인다.
+
+### 8.4 세션(대화) 변경
+- `GET /conversations?q&archived&agentId`. 항목에 `agentId, agentSeq, agentName, agentType, sessionNo, contextSnapshot` 추가.
+- Turn 에 `knowledge: RetrievedItem[]` — `{ref, origin, materialId, materialTitle, position, chunkType, difficulty{level,rate,n,basis}, score, pinned, excerpt}`.
+- SSE 이벤트 `knowledge {items}` (context 뒤), `done` 에 `contextSnapshot, knowledgeTokens`.
+- `POST /conversations` 를 에이전트 없이 호출하면 ⓪ 「이관 · 미분류」 에이전트에 붙는다.
+- 규칙 조건 필드에 `agent`, `category` 추가. `ContextRule.matchingCategoryId` — 조건이 카테고리 라벨 집합과 같을 때.
+
+### 8.5 지식베이스 · 자료 속성
+- 자료 속성 `origin: PAST|MOCK|INHOUSE|EXTERNAL`, `examYear`, `difficulty{level: HARD|MEDIUM|EASY, rate, n, basis: MEASURED|PROXY|MANUAL}`, `excludedFromRetrieval`, `retrievalUseCount`, `retrievalCiteCount`. 청크에 `difficulty{rate, basis}`.
+- `GET /materials?…&origin&yearFrom&yearTo&level&excluded` · `POST /materials` 에 `origin, examYear, difficultyMode(AUTO|MANUAL), difficultyManual` · `PATCH /materials/{id}` 에 위 필드 + `excludedFromRetrieval`
+- `GET /knowledge/stats` · `POST /knowledge/search {query, agentId?|scope?, topK?, minSimilarity?}` → `{hits[], excluded{belowMin,perSourceCap}, tookMs, candidates, scope}` · `POST /knowledge/recompute {materialId?}`
+- 난이도: 실측은 `ef_item_stat`, 추정은 성적 없는 청크를 저장 벡터로 kNN(신뢰도 HIGH/MEDIUM 만), 수동은 자료 단위. 성적 재계산·속성 변경 직후와 매일 04:10 갱신.
+
+### 8.6 데이터 탐색 `/insights`
+- `GET /insights/labels?labelIds&categoryId&yearFrom&yearTo` → `[{label, itemCount, n, avgRate, p25, p75}]`
+- `GET /insights/items?labelIds&categoryId&yearFrom&yearTo&rateMin&rateMax&minDiscrimination&minN&sort&limit` → `[{materialId, materialTitle, chunkId, itemNo, questionType, maxScore, avgRate, fullRate, discrimination, n, preview, smallSample}]`
+- `GET /insights/exams` · `GET /insights/exams/{materialId}` (시험·성적과 같은 모양)
+
+### 8.7 설정·상태
+- `Settings.knowledge { enabled, topK, minSimilarity, perSource, blockTokenCap, originWeights{PAST,INHOUSE,MOCK,EXTERNAL,NONE}, memoAutoSummary, contextCaps{l0l1,l2,l3memo}, difficultyBands{hardBelow,easyAbove} }`, 읽기 전용 `originCiteRates`.
+- `SystemStatus.counts` 에 `agents, contexts, categories`, `SystemStatus.migration {status, error}`.

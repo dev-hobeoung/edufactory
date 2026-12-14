@@ -33,20 +33,22 @@ public class ConversationController {
   private final ConversationRepository conversations;
   private final MessageRepository messages;
   private final AgentService agent;
+  private final com.hobeoung.edufactory.agent.AgentManageService agents;
   private final Executor executor;
 
   public ConversationController(ConversationRepository conversations, MessageRepository messages, AgentService agent,
-      @Qualifier("chatExecutor") Executor executor) {
+      com.hobeoung.edufactory.agent.AgentManageService agents, @Qualifier("chatExecutor") Executor executor) {
     this.conversations = conversations;
     this.messages = messages;
     this.agent = agent;
+    this.agents = agents;
     this.executor = executor;
   }
 
   @GetMapping
   public List<ConversationRepository.Summary> list(@RequestParam(required = false) String q,
-      @RequestParam(defaultValue = "false") boolean archived) {
-    return conversations.list(q, archived);
+      @RequestParam(defaultValue = "false") boolean archived, @RequestParam(required = false) UUID agentId) {
+    return conversations.list(q, archived, agentId);
   }
 
   public record Create(String title, Conditions conditions) {}
@@ -55,6 +57,8 @@ public class ConversationController {
   public ConversationRepository.Summary create(@RequestBody(required = false) Create body) {
     UUID id = conversations.create(body == null ? null : body.title(), body == null ? null : body.conditions(),
         CurrentUser.get().id());
+    // 에이전트 없이 만든 대화(구버전 화면)는 ⓪ 「이관 · 미분류」 에 붙인다
+    agents.attachUnclassified(id);
     return conversations.get(id);
   }
 

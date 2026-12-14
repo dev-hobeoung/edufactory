@@ -19,8 +19,9 @@ public class DocumentRepository {
 
   private static final String SUMMARY = """
       SELECT d.id, d.conversation_id, d.title, d.kind, d.status, d.current_version, d.updated_at,
-             v.payload::text AS payload, v.max_similarity
+             v.payload::text AS payload, v.max_similarity, a.seq AS agent_seq, a.name AS agent_name, c.session_no
       FROM ef_document d LEFT JOIN ef_document_version v ON v.document_id = d.id AND v.version = d.current_version
+      LEFT JOIN ef_conversation c ON c.id = d.conversation_id LEFT JOIN ef_agent a ON a.id = c.agent_id
       """;
 
   private final NamedParameterJdbcTemplate jdbc;
@@ -78,7 +79,8 @@ public class DocumentRepository {
     return new DocumentSummary(Sql.uuid(rs, "id"), Sql.uuid(rs, "conversation_id"), rs.getString("title"),
         rs.getString("kind"), rs.getString("status"), rs.getInt("current_version"),
         payload == null ? 0 : payload.items().size(), payload == null ? null : payload.totalScore(),
-        Sql.dbl(rs, "max_similarity"), Sql.instant(rs, "updated_at"));
+        Sql.dbl(rs, "max_similarity"), Sql.instant(rs, "updated_at"), Sql.integer(rs, "agent_seq"),
+        rs.getString("agent_name"), Sql.integer(rs, "session_no"));
   }
 
   public List<DocumentVersion> versions(UUID documentId) {

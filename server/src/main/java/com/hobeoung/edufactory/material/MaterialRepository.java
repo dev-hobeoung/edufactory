@@ -28,6 +28,8 @@ public class MaterialRepository {
   private static final String SUMMARY_SELECT = """
       SELECT m.id, m.title, m.kind, m.description, m.source_type, m.file_name, m.file_size, m.is_exam, m.status,
              m.status_message, m.error, m.structured_by, m.created_at, m.updated_at,
+             m.origin, m.exam_year, m.difficulty_rate, m.difficulty_n, m.difficulty_basis, m.difficulty_manual,
+             m.excluded_from_retrieval, m.retrieval_use_count, m.retrieval_cite_count,
              (SELECT count(*) FROM ef_chunk c WHERE c.material_id = m.id) AS chunk_count,
              (SELECT count(*) FROM ef_chunk c WHERE c.material_id = m.id AND c.embedding IS NOT NULL) AS embedded_count,
              (SELECT count(*) FROM ef_score_set s WHERE s.material_id = m.id) AS score_set_count
@@ -37,7 +39,7 @@ public class MaterialRepository {
   static final String CHUNK_COLUMNS = """
       c.id, c.material_id, c.seq, c.chunk_type, c.title, c.position, c.item_no, c.question_type, c.content,
       c.choices::text AS choices, c.answer, c.explanation, c.score, c.tags::text AS tags, c.page_from, c.page_to,
-      (c.embedding IS NOT NULL) AS embedded, st.stat::text AS stat
+      (c.embedding IS NOT NULL) AS embedded, st.stat::text AS stat, c.difficulty_rate, c.difficulty_basis
       """;
 
   private final NamedParameterJdbcTemplate jdbc;
@@ -119,7 +121,24 @@ public class MaterialRepository {
     return find(id).orElseThrow(() -> ApiException.notFound("자료"));
   }
 
-  public record Filter(String q, List<UUID> labelIds, String kind, Boolean exam, String status) {}
+  public record Filter(String q, List<UUID> labelIds, String kind, Boolean exam, String status, String origin,
+      Integer yearFrom, Integer yearTo, String level, Boolean excluded) {
+
+    public Filter(String q, List<UUID> labelIds, String kind, Boolean exam, String status) {
+      this(q, labelIds, kind, exam, status, null, null, null, null, null);
+    }
+  }
+
+  /** 출처·연도·수동 난이도·검색 제외 (null 은 유지, difficultyManualSet 이 true 면 difficultyManual 로 덮어씀) */
+  public void updateAttributes(UUID id, String origin, Integer examYear, boolean difficultyManualSet,
+      String difficultyManual, Boolean excluded) {
+    jdbc.update("""
+        UPDATE ef_material SET origin = coalesce(:o, origin), exam_year = coalesce(:y, exam_year),
+               difficulty_manual = CASE WHEN :dset THEN :dm ELSE difficulty_manual END,
+               excluded_from_retrieval = coalesce(:ex, excluded_from_retrieval), updated_at = now() WHERE id = :id
+        """, new MapSqlParameterSource().addValue("id", id).addValue("o", origin).addValue("y", examYear)
+        .addValue("dset", difficultyManualSet).addValue("dm", difficultyManual).addValue("ex", excluded));
+  }
 
   public List<MaterialSummary> list(Filter f) {
     StringBuilder sql = new StringBuilder(SUMMARY_SELECT).append(" WHERE true");
@@ -139,6 +158,29 @@ public class MaterialRepository {
     if (f.status() != null && !f.status().isBlank()) {
       sql.append(" AND m.status = :status");
       p.addValue("status", f.status());
+    }
+    if (f.origin() != null && !f.origin().isBlank()) {
+      sql.append(" AND m.origin = :origin");
+      p.addValue("origin", f.origin());
+    }
+    if (f.yearFrom() != null) {
+      sql.append(" AND m.exam_year >= :yf");
+      p.addValue("yf", f.yearFrom());
+    }
+    if (f.yearTo() != null) {
+      sql.append(" AND m.exam_year <= :yt");
+      p.addValue("yt", f.yearTo());
+    }
+    if (f.level() != null && !f.level().isBlank()) {
+      switch (f.level()) {
+        case "HARD" -> sql.append(" AND (m.difficulty_rate < 0.40 OR m.difficulty_manual = 'HARD')");
+        case "EASY" -> sql.append(" AND (m.difficulty_rate > 0.65 OR m.difficulty_manual = 'EASY')");
+        default -> sql.append(" AND ((m.difficulty_rate BETWEEN 0.40 AND 0.65) OR m.difficulty_manual = 'MEDIUM')");
+      }
+    }
+    if (f.excluded() != null) {
+      sql.append(" AND m.excluded_from_retrieval = :excl");
+      p.addValue("excl", f.excluded());
     }
     if (f.labelIds() != null) {
       int i = 0;
@@ -164,7 +206,9 @@ public class MaterialRepository {
       out.add(new MaterialSummary(id, (String) v[0], (String) v[1], (String) v[2], (String) v[3], (String) v[4],
           (Long) v[5], (Boolean) v[6], (String) v[7], (String) v[8], (String) v[9],
           labels.getOrDefault(id, List.of()), (Integer) v[10], (Integer) v[11], (Integer) v[12], (String) v[13],
-          (String) v[14], (String) v[15]));
+          (String) v[14], (String) v[15], (String) v[16], (Integer) v[17],
+          MaterialSummary.Difficulty.of((Double) v[18], (Integer) v[19], (String) v[20], (String) v[21]),
+          (String) v[21], (Boolean) v[22], (Integer) v[23], (Integer) v[24]));
     }
     return out;
   }
@@ -174,7 +218,10 @@ public class MaterialRepository {
         rs.getString("source_type"), rs.getString("file_name"), Sql.lng(rs, "file_size"), rs.getBoolean("is_exam"),
         rs.getString("status"), rs.getString("status_message"), rs.getString("error"), rs.getInt("chunk_count"),
         rs.getInt("embedded_count"), rs.getInt("score_set_count"), rs.getString("structured_by"),
-        Sql.instant(rs, "created_at"), Sql.instant(rs, "updated_at")};
+        Sql.instant(rs, "created_at"), Sql.instant(rs, "updated_at"), rs.getString("origin"),
+        Sql.integer(rs, "exam_year"), Sql.dbl(rs, "difficulty_rate"), Sql.integer(rs, "difficulty_n"),
+        rs.getString("difficulty_basis"), rs.getString("difficulty_manual"), rs.getBoolean("excluded_from_retrieval"),
+        rs.getInt("retrieval_use_count"), rs.getInt("retrieval_cite_count")};
   }
 
   public Map<UUID, List<LabelRef>> materialLabels(Collection<UUID> materialIds) {
@@ -232,7 +279,9 @@ public class MaterialRepository {
         rs.getString("content"), Json.read(rs.getString("choices"), CHOICES), rs.getString("answer"),
         rs.getString("explanation"), Sql.dbl(rs, "score"), Json.read(rs.getString("tags"), STRINGS),
         Sql.integer(rs, "page_from"), Sql.integer(rs, "page_to"), List.of(), rs.getBoolean("embedded"),
-        stat == null ? null : Json.read(stat));
+        stat == null ? null : Json.read(stat),
+        rs.getString("difficulty_basis") == null ? null
+            : new ChunkDifficulty(Sql.dbl(rs, "difficulty_rate"), rs.getString("difficulty_basis")));
   }
 
   public List<Chunk> withLabels(List<Chunk> chunks) {
@@ -249,7 +298,8 @@ public class MaterialRepository {
     });
     return chunks.stream().map(c -> new Chunk(c.id(), c.materialId(), c.seq(), c.chunkType(), c.title(), c.position(),
         c.itemNo(), c.questionType(), c.content(), c.choices(), c.answer(), c.explanation(), c.score(), c.tags(),
-        c.pageFrom(), c.pageTo(), labels.getOrDefault(c.id(), List.of()), c.embedded(), c.stat())).toList();
+        c.pageFrom(), c.pageTo(), labels.getOrDefault(c.id(), List.of()), c.embedded(), c.stat(), c.difficulty()))
+        .toList();
   }
 
   public int nextSeq(UUID materialId) {

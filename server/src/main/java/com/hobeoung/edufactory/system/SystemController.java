@@ -19,14 +19,19 @@ public class SystemController {
   private final ClaudeClientProvider claude;
   private final Embedder embedder;
   private final JdbcTemplate jdbc;
+  private final com.hobeoung.edufactory.knowledge.KnowledgeRetriever retriever;
+  private final MigrationService migration;
 
   public SystemController(SettingsService settings, UsageService usage, ClaudeClientProvider claude,
-      Embedder embedder, JdbcTemplate jdbc) {
+      Embedder embedder, JdbcTemplate jdbc, com.hobeoung.edufactory.knowledge.KnowledgeRetriever retriever,
+      MigrationService migration) {
     this.settings = settings;
     this.usage = usage;
     this.claude = claude;
     this.embedder = embedder;
     this.jdbc = jdbc;
+    this.retriever = retriever;
+    this.migration = migration;
   }
 
   @GetMapping("/health")
@@ -36,12 +41,20 @@ public class SystemController {
 
   @GetMapping("/settings")
   public SettingsService.Settings getSettings() {
-    return settings.get();
+    return SettingsService.withCiteRates(settings.get(), citeRates());
   }
 
   @PutMapping("/settings")
   public SettingsService.Settings saveSettings(@RequestBody SettingsService.Settings in) {
-    return settings.save(in);
+    return SettingsService.withCiteRates(settings.save(in), citeRates());
+  }
+
+  private Map<String, Double> citeRates() {
+    try {
+      return retriever.citeRates();
+    } catch (RuntimeException e) {
+      return Map.of();
+    }
   }
 
   @GetMapping("/usage")
@@ -62,6 +75,9 @@ public class SystemController {
       counts.put("rules", count("SELECT count(*) FROM ef_context_rule"));
       counts.put("documents", count("SELECT count(*) FROM ef_document"));
       counts.put("scoreSets", count("SELECT count(*) FROM ef_score_set"));
+      counts.put("agents", count("SELECT count(*) FROM ef_agent WHERE status = 'ACTIVE'"));
+      counts.put("contexts", count("SELECT count(*) FROM ef_context"));
+      counts.put("categories", count("SELECT count(*) FROM ef_category WHERE status = 'ACTIVE'"));
       db.put("ok", true);
       db.put("error", null);
     } catch (RuntimeException e) {
@@ -73,6 +89,10 @@ public class SystemController {
     out.put("embedding", Map.of("provider", embedder.provider(), "model", embedder.model(), "dimension",
         embedder.dimension()));
     out.put("counts", counts);
+    Map<String, Object> mig = new LinkedHashMap<>();
+    mig.put("status", migration.status());
+    mig.put("error", migration.error());
+    out.put("migration", mig);
     return out;
   }
 

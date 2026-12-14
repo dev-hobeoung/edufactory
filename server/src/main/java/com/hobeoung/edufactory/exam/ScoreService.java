@@ -33,10 +33,13 @@ public class ScoreService {
 
   private final NamedParameterJdbcTemplate jdbc;
   private final MaterialRepository materials;
+  private final org.springframework.context.ApplicationEventPublisher events;
 
-  public ScoreService(NamedParameterJdbcTemplate jdbc, MaterialRepository materials) {
+  public ScoreService(NamedParameterJdbcTemplate jdbc, MaterialRepository materials,
+      org.springframework.context.ApplicationEventPublisher events) {
     this.jdbc = jdbc;
     this.materials = materials;
+    this.events = events;
   }
 
   // ---------- 조회 ----------
@@ -359,6 +362,7 @@ public class ScoreService {
       jdbc.update("INSERT INTO ef_exam_stat (material_id, stat) VALUES (:m, CAST(:s AS jsonb))",
           Map.of("m", materialId, "s", Json.write(r.exam())));
     }
+      events.publishEvent(new com.hobeoung.edufactory.material.MaterialEvents.StatsRecomputed(materialId));
   }
 
   /** setId 가 null 이면 모든 세트 (학생 키는 세트별로 구분) */

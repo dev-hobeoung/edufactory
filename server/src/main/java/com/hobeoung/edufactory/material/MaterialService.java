@@ -28,7 +28,8 @@ public class MaterialService {
   }
 
   public record Upload(MultipartFile file, String text, String title, String kind, String description,
-      List<UUID> labelIds, boolean isExam, boolean autoLabel) {}
+      List<UUID> labelIds, boolean isExam, boolean autoLabel, String origin, Integer examYear, String difficultyMode,
+      String difficultyManual) {}
 
   public MaterialSummary upload(Upload u) throws IOException {
     boolean hasFile = u.file() != null && !u.file().isEmpty();
@@ -58,6 +59,9 @@ public class MaterialService {
     if (u.labelIds() != null) {
       repo.setMaterialLabels(id, u.labelIds());
     }
+    boolean manual = "MANUAL".equals(u.difficultyMode()) && MaterialSummary.level(u.difficultyManual()) != null;
+    repo.updateAttributes(id, MaterialSummary.origin(u.origin()), u.examYear() == null ? guessYear(title, fileName)
+        : u.examYear(), manual, manual ? u.difficultyManual() : null, null);
     processor.submit(id, true);
     return repo.get(id);
   }
@@ -79,13 +83,40 @@ public class MaterialService {
     throw ApiException.badRequest("지원하지 않는 파일 형식입니다 (PDF·DOCX·TXT·MD)");
   }
 
-  public record MaterialPatch(String title, String kind, String description, List<UUID> labelIds, Boolean isExam) {}
+  /** 제목·파일명의 4자리 연도 (예: 2024_수능_국어.pdf) */
+  static Integer guessYear(String... texts) {
+    Integer found = null;
+    for (String t : texts) {
+      if (t == null) {
+        continue;
+      }
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile("(19|20)\\d{2}").matcher(t);
+      while (m.find()) {
+        int y = Integer.parseInt(m.group());
+        if (y >= 1990 && y <= 2100) {
+          found = y;
+        }
+      }
+    }
+    return found;
+  }
+
+  public record MaterialPatch(String title, String kind, String description, List<UUID> labelIds, Boolean isExam,
+      String origin, Integer examYear, String difficultyMode, String difficultyManual, Boolean excludedFromRetrieval) {}
 
   @Transactional
   public MaterialSummary update(UUID id, MaterialPatch patch) {
     MaterialSummary before = repo.get(id);
     repo.update(id, Sql.str(patch.title()), patch.kind() == null ? null : MaterialSummary.kind(patch.kind()),
         patch.description(), patch.isExam());
+    if (patch.origin() != null || patch.examYear() != null || patch.difficultyMode() != null
+        || patch.excludedFromRetrieval() != null) {
+      boolean manualSet = patch.difficultyMode() != null;
+      String manual = "MANUAL".equals(patch.difficultyMode()) ? MaterialSummary.level(patch.difficultyManual()) : null;
+      repo.updateAttributes(id, MaterialSummary.origin(patch.origin()), patch.examYear(), manualSet, manual,
+          patch.excludedFromRetrieval());
+      events.publishEvent(new MaterialEvents.AttributesChanged(id));
+    }
     if (patch.labelIds() != null) {
       List<UUID> old = before.labels().stream().map(l -> l.id()).sorted().toList();
       if (!old.equals(patch.labelIds().stream().sorted().toList())) {
