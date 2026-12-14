@@ -7,21 +7,20 @@ import { Chip, Empty, ErrorBanner, Loading, PageHeader } from '../../components/
 import { num, pct, rateTone } from '../../lib/format';
 import { StatusBadge } from '../materials/MaterialsPage';
 
-export default function ExamsPage() {
+/** 시험 목록 표 — 지식베이스 › 시험·성적 탭에 끼워 넣는 본문 */
+export function ExamsContent() {
   const navigate = useNavigate();
   const query = useQuery({ queryKey: ['exams'], queryFn: api.exams });
   const list = query.data ?? [];
   return (
-    <Page wide>
-      <PageHeader
-        title="시험·성적"
-        sub={
-          <>
-            시험 자료의 문항(배점·정답)에 성적을 넣으면 문항별 정답률·변별도·선택지 분포를 계산해 문제 제작의 난이도 근거로 씁니다.
-            시험 자료는 <Link to="/materials" className="text-indigo-600 hover:underline">자료</Link>에서 "시험 자료"로 올리거나 지정합니다.
-          </>
-        }
-      />
+    <>
+      <div className="text-xs text-slate-500">
+        시험 자료의 문항(배점·정답)에 성적을 넣으면 문항별 정답률·변별도·선택지 분포를 계산해 난이도 속성과 제작 근거로 씁니다. 시험 자료는{' '}
+        <Link to="/knowledge/materials" className="text-indigo-600 hover:underline">
+          자료
+        </Link>
+        에서 "시험 자료"로 올리거나 지정합니다.
+      </div>
       <ErrorBanner message={query.error ? errorMessage(query.error) : null} onRetry={() => query.refetch()} />
       {query.isLoading ? (
         <Loading />
@@ -68,6 +67,16 @@ export default function ExamsPage() {
           </table>
         </div>
       )}
+    </>
+  );
+}
+
+/** 단독 화면 (지식베이스 › 시험·성적 탭으로 이동했지만 호환을 위해 남긴다) */
+export default function ExamsPage() {
+  return (
+    <Page wide>
+      <PageHeader title="시험·성적" />
+      <ExamsContent />
     </Page>
   );
 }

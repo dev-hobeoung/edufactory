@@ -90,6 +90,7 @@ public class MessageRepository {
         user.put("thinking", null);
         user.put("tools", List.of());
         user.put("context", List.of());
+        user.put("knowledge", List.of());
         user.put("documentVersions", List.of());
         user.put("conditions", d.has("conditions") ? d.get("conditions") : null);
         user.put("stopped", false);
@@ -106,6 +107,7 @@ public class MessageRepository {
         current.put("thinking", null);
         current.put("tools", Json.array());
         current.put("context", Json.array());
+        current.put("knowledge", Json.array());
         current.put("documentVersions", Json.array());
         current.put("conditions", null);
         current.put("stopped", false);
@@ -125,6 +127,9 @@ public class MessageRepository {
       mergeTools((ArrayNode) current.get("tools"), d.path("tools"));
       if (d.path("context").isArray()) {
         ((ArrayNode) current.get("context")).addAll((ArrayNode) d.get("context"));
+      }
+      if (d.path("knowledge").isArray()) {
+        ((ArrayNode) current.get("knowledge")).addAll((ArrayNode) d.get("knowledge"));
       }
       if (d.path("documentVersions").isArray()) {
         ((ArrayNode) current.get("documentVersions")).addAll((ArrayNode) d.get("documentVersions"));

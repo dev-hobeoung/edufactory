@@ -4,7 +4,17 @@ import java.util.List;
 import java.util.UUID;
 
 public record ContextRule(UUID id, String name, String description, boolean enabled, int priority,
-    Condition condition, Injection injection, String createdAt, String updatedAt) {
+    Condition condition, Injection injection, String createdAt, String updatedAt, UUID matchingCategoryId) {
+
+  public ContextRule(UUID id, String name, String description, boolean enabled, int priority, Condition condition,
+      Injection injection, String createdAt, String updatedAt) {
+    this(id, name, description, enabled, priority, condition, injection, createdAt, updatedAt, null);
+  }
+
+  public ContextRule withMatchingCategory(UUID categoryId) {
+    return new ContextRule(id, name, description, enabled, priority, condition, injection, createdAt, updatedAt,
+        categoryId);
+  }
 
   public record Clause(String field, String op, List<String> values) {
     public Clause {

@@ -4,6 +4,7 @@ import type { Chunk } from '../../api/types';
 import { LabelBadge } from '../../components/LabelBadge';
 import { StatBadges } from '../../components/StatBadges';
 import { Button, Chip, ConfirmButton } from '../../components/ui';
+import { pct } from '../../lib/format';
 import { CHUNK_TYPE_LABEL, CHUNK_TYPE_TONE, QUESTION_TYPE_LABEL } from '../../lib/labels';
 import { RichText } from '../../lib/math';
 
@@ -39,6 +40,11 @@ export function ChunkCard({
         )}
         {!c.embedded && <Chip className="bg-amber-50 text-amber-700">임베딩 대기</Chip>}
         <StatBadges stat={c.stat} />
+        {c.difficulty?.basis === 'PROXY' && (
+          <Chip className="bg-amber-50 text-amber-700" title="성적이 없어 유사 문항으로 추정한 정답률">
+            추정 {pct(c.difficulty.rate)}
+          </Chip>
+        )}
         <span className="ml-auto flex gap-1 opacity-60 group-hover:opacity-100">
           <Button size="xs" variant="text" onClick={onEdit}>
             편집

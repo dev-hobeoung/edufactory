@@ -3,6 +3,7 @@ package com.hobeoung.edufactory.studio;
 import com.hobeoung.edufactory.common.ApiException;
 import com.hobeoung.edufactory.common.Json;
 import com.hobeoung.edufactory.common.Sql;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.hobeoung.edufactory.context.Conditions;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,12 +21,15 @@ public class ConversationRepository {
   public static final String DEFAULT_TITLE = "새 작업";
 
   public record Summary(UUID id, String title, boolean archived, Conditions conditions, UUID documentId,
-      Integer currentVersion, double costUsd, String createdAt, String updatedAt) {}
+      Integer currentVersion, double costUsd, String createdAt, String updatedAt, UUID agentId, Integer agentSeq,
+      String agentName, String agentType, Integer sessionNo, JsonNode contextSnapshot) {}
 
   private static final String SELECT = """
       SELECT c.id, c.title, c.archived, c.conditions::text AS conditions, c.cost_usd, c.created_at, c.updated_at,
-             d.id AS document_id, d.current_version
+             d.id AS document_id, d.current_version, c.agent_id, a.seq AS agent_seq, a.name AS agent_name,
+             a.agent_type, c.session_no, c.context_snapshot::text AS snapshot
       FROM ef_conversation c LEFT JOIN ef_document d ON d.conversation_id = c.id
+      LEFT JOIN ef_agent a ON a.id = c.agent_id
       """;
 
   private final NamedParameterJdbcTemplate jdbc;
@@ -35,8 +39,16 @@ public class ConversationRepository {
   }
 
   public List<Summary> list(String q, boolean archived) {
+    return list(q, archived, null);
+  }
+
+  public List<Summary> list(String q, boolean archived, UUID agentId) {
     MapSqlParameterSource p = new MapSqlParameterSource("a", archived);
     String where = " WHERE c.archived = :a";
+    if (agentId != null) {
+      where += " AND c.agent_id = :agent";
+      p.addValue("agent", agentId);
+    }
     if (q != null && !q.isBlank()) {
       where += " AND c.title ILIKE :q";
       p.addValue("q", "%" + q.strip() + "%");
@@ -56,7 +68,9 @@ public class ConversationRepository {
     return new Summary(Sql.uuid(rs, "id"), rs.getString("title"), rs.getBoolean("archived"),
         Json.read(rs.getString("conditions"), Conditions.class), Sql.uuid(rs, "document_id"),
         Sql.integer(rs, "current_version"), rs.getDouble("cost_usd"), Sql.instant(rs, "created_at"),
-        Sql.instant(rs, "updated_at"));
+        Sql.instant(rs, "updated_at"), Sql.uuid(rs, "agent_id"), Sql.integer(rs, "agent_seq"),
+        rs.getString("agent_name"), rs.getString("agent_type"), Sql.integer(rs, "session_no"),
+        rs.getString("snapshot") == null ? null : Json.read(rs.getString("snapshot")));
   }
 
   public UUID create(String title, Conditions conditions, UUID createdBy) {

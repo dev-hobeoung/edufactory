@@ -132,7 +132,7 @@ export default function ExamDetailPage() {
   return (
     <Page wide>
       <div>
-        <Link to="/exams" className="text-xs text-slate-400 hover:text-slate-600">
+        <Link to="/knowledge/exams" className="text-xs text-slate-400 hover:text-slate-600">
           ← 시험 목록
         </Link>
         <div className="flex items-end gap-3 flex-wrap mt-0.5">

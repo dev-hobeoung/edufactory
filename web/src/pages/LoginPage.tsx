@@ -8,7 +8,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = params.get('next');
-  const target = next && next.startsWith('/') && !next.startsWith('/login') ? next : '/studio';
+  const target = next && next.startsWith('/') && !next.startsWith('/login') ? next : '/sessions';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);

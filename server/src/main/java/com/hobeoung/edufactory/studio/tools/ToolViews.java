@@ -51,6 +51,10 @@ final class ToolViews {
     }
     if (c.stat() != null) {
       n.set("stat", stat(c.stat()));
+    } else if (c.difficulty() != null && c.difficulty().rate() != null) {
+      ObjectNode d = n.putObject("difficulty");
+      d.put("rate", c.difficulty().rate());
+      d.put("basis", c.difficulty().basis());
     }
     return n;
   }

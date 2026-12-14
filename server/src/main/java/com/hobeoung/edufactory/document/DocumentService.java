@@ -20,11 +20,14 @@ public class DocumentService {
   private final DocumentRepository repo;
   private final ItemAnalyzer analyzer;
   private final SettingsService settings;
+  private final org.springframework.context.ApplicationEventPublisher events;
 
-  public DocumentService(DocumentRepository repo, ItemAnalyzer analyzer, SettingsService settings) {
+  public DocumentService(DocumentRepository repo, ItemAnalyzer analyzer, SettingsService settings,
+      org.springframework.context.ApplicationEventPublisher events) {
     this.repo = repo;
     this.analyzer = analyzer;
     this.settings = settings;
+    this.events = events;
   }
 
   /** 검증 실패 — 도구는 모델에 오류 목록을 돌려주고, 화면 편집은 400 으로 */
@@ -132,6 +135,10 @@ public class DocumentService {
       throw ApiException.badRequest("상태는 DRAFT·FINAL·ARCHIVED 중 하나입니다");
     }
     repo.update(id, Sql.str(title), status);
+    if ("FINAL".equals(status)) {
+      // 결과물 확정 → 에이전트 메모(세션 요약) 자동 생성의 신호
+      events.publishEvent(new DocumentEvents.Finalized(id));
+    }
     return repo.get(id);
   }
 }

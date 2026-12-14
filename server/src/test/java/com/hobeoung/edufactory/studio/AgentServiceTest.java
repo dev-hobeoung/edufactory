@@ -28,9 +28,10 @@ class AgentServiceTest {
   @Test
   void userContentOrdersBlocks() {
     String content = AgentService.userContent("문제 만들어줘", "\n- 문항 수: 5\n", "<context_rules>x</context_rules>",
-        null);
+        "<retrieved_knowledge>k</retrieved_knowledge>", null);
     assertTrue(content.startsWith("<conditions>"));
-    assertTrue(content.indexOf("<context_rules>") < content.indexOf("<request>"));
+    assertTrue(content.indexOf("<context_rules>") < content.indexOf("<retrieved_knowledge>"));
+    assertTrue(content.indexOf("<retrieved_knowledge>") < content.indexOf("<request>"));
     assertTrue(content.endsWith("</request>"));
   }
 }

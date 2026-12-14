@@ -1,19 +1,29 @@
 package com.hobeoung.edufactory.studio;
 
+import com.hobeoung.edufactory.agent.Agent;
+import com.hobeoung.edufactory.agent.AgentMemoRepository;
+import com.hobeoung.edufactory.agent.AgentRepository;
 import com.hobeoung.edufactory.ai.ClaudeClientProvider;
 import com.hobeoung.edufactory.common.ApiException;
 import com.hobeoung.edufactory.common.Json;
 import com.hobeoung.edufactory.config.EduProperties;
+import com.hobeoung.edufactory.context.CategoryRepository;
 import com.hobeoung.edufactory.context.Conditions;
+import com.hobeoung.edufactory.context.ContextAssembler;
 import com.hobeoung.edufactory.context.ContextRule;
 import com.hobeoung.edufactory.context.ContextRuleService;
+import com.hobeoung.edufactory.document.DocPayload;
 import com.hobeoung.edufactory.document.DocumentRepository;
 import com.hobeoung.edufactory.document.DocumentSummary;
 import com.hobeoung.edufactory.document.DocumentVersion;
+import com.hobeoung.edufactory.knowledge.KnowledgeRetriever;
+import com.hobeoung.edufactory.knowledge.KnowledgeScope;
+import com.hobeoung.edufactory.knowledge.RetrievedItem;
 import com.hobeoung.edufactory.label.LabelService;
 import com.hobeoung.edufactory.material.MaterialRepository;
 import com.hobeoung.edufactory.studio.tools.AgentTool;
 import com.hobeoung.edufactory.studio.tools.ToolRegistry;
+import com.hobeoung.edufactory.system.KnowledgeSettings;
 import com.hobeoung.edufactory.system.SettingsService;
 import com.hobeoung.edufactory.usage.Pricing;
 import com.hobeoung.edufactory.usage.UsageService;
@@ -82,12 +92,18 @@ public class AgentService {
   private final SettingsService settings;
   private final UsageService usage;
   private final EduProperties.Ai ai;
+  private final AgentRepository agents;
+  private final AgentMemoRepository memos;
+  private final CategoryRepository categories;
+  private final ContextAssembler assembler;
+  private final KnowledgeRetriever retriever;
   private final Map<UUID, RunHandle> running = new ConcurrentHashMap<>();
 
   public AgentService(ClaudeClientProvider claude, ToolRegistry tools, MessageRepository store,
       ConversationRepository conversations, DocumentRepository documents, ContextRuleService rules,
       LabelService labels, MaterialRepository materials, SettingsService settings, UsageService usage,
-      EduProperties props) {
+      EduProperties props, AgentRepository agents, AgentMemoRepository memos, CategoryRepository categories,
+      ContextAssembler assembler, KnowledgeRetriever retriever) {
     this.claude = claude;
     this.tools = tools;
     this.store = store;
@@ -99,6 +115,11 @@ public class AgentService {
     this.settings = settings;
     this.usage = usage;
     this.ai = props.ai();
+    this.agents = agents;
+    this.memos = memos;
+    this.categories = categories;
+    this.assembler = assembler;
+    this.retriever = retriever;
   }
 
   /** 진행 중인 턴 — 중단 요청 시 스트림을 닫는다 */
@@ -175,6 +196,17 @@ public class AgentService {
     double cost;
     boolean contextAttached;
     List<ContextRule.Applied> context = List.of();
+    /** 요청 전에 붙인 근거 지식 (첫 assistant 메시지 display 에 한 번 기록) */
+    boolean knowledgeAttached;
+    List<RetrievedItem> knowledge = List.of();
+    int knowledgeTokens;
+    /** 이번 턴의 system 조립 (블록·스냅샷) */
+    ContextAssembler.Assembled system;
+    /** 이 턴의 에이전트 (이관 전 대화면 null) */
+    Agent agent;
+    UUID userMessageId;
+    /** 제출된 결과물의 evidence.ref — 턴이 끝나면 근거 지식 인용 여부에 반영 */
+    final Set<String> evidenceRefs = new HashSet<>();
     String lastStopReason = "end_turn";
     /** 서버 도구 호출 id → 이름. pause_turn 으로 호출과 결과가 다른 응답에 나뉘어 와도 칩을 갱신하려고 턴 단위로 둔다 */
     final Map<String, String> serverToolNames = new HashMap<>();
@@ -190,23 +222,50 @@ public class AgentService {
     repairDanglingToolUse(conversationId);
     conversations.update(conversationId, null, null, conditions);
 
-    // 조건별 컨텍스트 규칙
-    ContextRuleService.Result context = rules.apply(conditions, text);
+    // 에이전트 → system 조립 (L0 공통 · L1 역할 · L2 카테고리 · L3 개별+메모)
+    Agent agent = agents.findByConversation(conversationId).orElse(null);
+    turn.agent = agent;
+    turn.system = assembler.assemble(agent);
+
+    // 조건별 컨텍스트 규칙 (에이전트·카테고리 조건 포함)
+    ContextRuleService.Result context = rules.apply(conditions, text, agent == null ? null : agent.id(),
+        agent == null ? null : agent.categoryId());
     turn.context = context.applied();
-    String userContent = userContent(text, describe(conditions), context.block(), documentState(conversationId));
+
+    // 근거 지식 — 에이전트 지식 범위 안에서 자동 검색 (실패해도 턴은 계속)
+    KnowledgeScope scope = effectiveScope(agent);
+    KnowledgeSettings ks = settings.knowledge();
+    KnowledgeRetriever.Block knowledge = KnowledgeRetriever.Block.empty();
+    if (ks.enabled() && agent != null) {
+      try {
+        knowledge = retriever.retrieve(text, conditions, scope, memos.list(agent.id(), true), null, ks);
+      } catch (RuntimeException e) {
+        log.warn("근거 지식 검색 실패 conversation={} — 도구 검색으로 진행", conversationId, e);
+      }
+    }
+    turn.knowledge = knowledge.items();
+    turn.knowledgeTokens = knowledge.tokens();
+    String userContent = userContent(text, describe(conditions), context.block(), knowledge.text(),
+        documentState(conversationId));
 
     ObjectNode userDisplay = MessageRepository.display();
     userDisplay.put("text", text);
     userDisplay.set("conditions", Json.MAPPER.valueToTree(conditions));
     UUID userMessageId = store.append(conversationId, "user", MessageRepository.KIND_CHAT, userParam(userContent),
         userDisplay, null);
+    turn.userMessageId = userMessageId;
+    retriever.log(userMessageId, knowledge);
     conversations.titleIfDefault(conversationId, text);
     sink.send("meta", Map.of("userTurnId", userMessageId.toString(), "conversationId", conversationId.toString()));
     if (!context.applied().isEmpty()) {
       sink.send("context", Map.of("rules", context.applied()));
     }
+    if (!knowledge.items().isEmpty()) {
+      sink.send("knowledge", Map.of("items", knowledge.items()));
+    }
 
-    AgentTool.Context ctx = new AgentTool.Context(conversationId, userMessageId, text, conditions);
+    AgentTool.Context ctx = new AgentTool.Context(conversationId, userMessageId, text, conditions,
+        scope.labelIds(), knowledge.refs());
     int toolCalls = 0;
     boolean toolsExhausted = false;
     for (int round = 0; round < MAX_ROUNDS; round++) {
@@ -265,6 +324,11 @@ public class AgentService {
           documentVersions.add(result.document().version());
           sink.send("document", result.document());
           conversations.titleIfDefault(conversationId, result.document().payload().title());
+          for (DocPayload.Evidence ev : result.document().payload().evidence()) {
+            if (ev.ref() != null) {
+              turn.evidenceRefs.add(ev.ref());
+            }
+          }
         }
         results.add(ContentBlockParam.ofToolResult(ToolResultBlockParam.builder()
             .toolUseId(use.id())
@@ -289,15 +353,20 @@ public class AgentService {
   /** 한 번의 Claude 호출 (스트리밍). 텍스트·추론 요약·도구 시작을 실시간으로 중계한다. */
   private Message stream(UUID conversationId, SettingsService.Settings s, boolean toolsExhausted, SseSink sink,
       RunHandle handle, Turn turn) {
+    // 에이전트에 모델·effort 를 고정했으면 그 값, 아니면 설정 기본값
+    String model = turn.agent != null && turn.agent.model() != null ? turn.agent.model() : s.model();
+    String effort = turn.agent != null && turn.agent.effort() != null ? turn.agent.effort() : s.effort();
+    boolean grader = turn.agent != null && turn.agent.grader();
     MessageCreateParams.Builder params = MessageCreateParams.builder()
-        .model(s.model())
+        .model(model)
         .maxTokens(ai.maxTokens())
-        // 시스템 끝에 캐시 지점 하나(대화 간 공유), 최상위 자동 캐시가 대화 끝까지(턴 간 공유)
-        .systemOfTextBlockParams(List.of(TextBlockParam.builder()
+        // system = [L0 공통] [L1 역할+꼬리 ▸캐시] [L2 카테고리 ▸캐시] [L3 개별+메모 ▸캐시] — 공유 범위가 넓은 것부터.
+        // 최상위 자동 캐시가 대화 끝까지(턴 간 공유). 이관 전 대화는 Prompts.SYSTEM 한 블록.
+        .systemOfTextBlockParams(turn.system != null ? turn.system.blocks() : List.of(TextBlockParam.builder()
             .text(Prompts.SYSTEM)
             .cacheControl(CacheControlEphemeral.builder().build())
             .build()))
-        .tools(tools.definitions(s.model()))
+        .tools(tools.definitions(model, grader))
         .messages(forRequest(store.history(conversationId)))
         .thinking(ThinkingConfigAdaptive.builder()
             .display(ThinkingConfigAdaptive.Display.SUMMARIZED)
@@ -308,7 +377,7 @@ public class AgentService {
             .putAdditionalProperty("block_binding",
                 JsonValue.from(Map.of("prefix_mismatch_behavior", "drop_block")))
             .build())
-        .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.of(s.effort())).build())
+        .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.of(effort)).build())
         .cacheControl(CacheControlEphemeral.builder().build());
     if (toolsExhausted) {
       params.toolChoice(ToolChoiceNone.builder().build());
@@ -558,20 +627,26 @@ public class AgentService {
     message.content().stream().flatMap(b -> b.toolUse().stream())
         .forEach(use -> steps.add(toolStep(use.id(), use.name(), "started", null)));
     display.set("tools", steps);
+    attachOnce(display, turn);
+    return display;
+  }
+
+  /** 규칙·근거 지식은 턴의 첫 assistant 메시지에만 기록한다 (화면 턴 묶기에서 합쳐진다) */
+  private static void attachOnce(ObjectNode display, Turn turn) {
     if (!turn.contextAttached && !turn.context.isEmpty()) {
       display.set("context", Json.MAPPER.valueToTree(turn.context));
       turn.contextAttached = true;
     }
-    return display;
+    if (!turn.knowledgeAttached && !turn.knowledge.isEmpty()) {
+      display.set("knowledge", Json.MAPPER.valueToTree(turn.knowledge));
+      turn.knowledgeAttached = true;
+    }
   }
 
   private void saveAssistantText(UUID conversationId, String text, Turn turn) {
     ObjectNode display = MessageRepository.display();
     display.put("text", text);
-    if (!turn.contextAttached && !turn.context.isEmpty()) {
-      display.set("context", Json.MAPPER.valueToTree(turn.context));
-      turn.contextAttached = true;
-    }
+    attachOnce(display, turn);
     store.append(conversationId, "assistant", MessageRepository.KIND_ANSWER, MessageParam.builder()
         .role(MessageParam.Role.ASSISTANT)
         .contentOfBlockParams(List.of(ContentBlockParam.ofText(TextBlockParam.builder().text(text).build())))
@@ -605,7 +680,29 @@ public class AgentService {
     done.put("conversationCostUsd", round4(conversations.cost(conversationId) + turn.cost));
     done.put("monthCostUsd", round4(usage.monthCost()));
     done.put("stopReason", stopReason);
+    Map<String, Object> snapshot = turn.system == null ? new LinkedHashMap<>() : new LinkedHashMap<>(turn.system.snapshot());
+    snapshot.put("knowledgeTokens", turn.knowledgeTokens);
+    snapshot.put("cache", Map.of("read", turn.tokens.cacheRead(), "write", turn.tokens.cacheWrite()));
+    snapshot.put("at", java.time.Instant.now().toString());
+    done.put("contextSnapshot", snapshot);
+    done.put("knowledgeTokens", turn.knowledgeTokens);
+    try {
+      agents.saveSnapshot(conversationId, snapshot);
+      retriever.markCited(turn.userMessageId, turn.evidenceRefs);
+    } catch (RuntimeException e) {
+      log.debug("턴 기록(snapshot·cited) 저장 실패", e);
+    }
     sink.send("done", done);
+  }
+
+  /** 에이전트 지식 범위 = 카테고리 기본값 위에 에이전트 값 (라벨은 카테고리 라벨 집합) */
+  KnowledgeScope effectiveScope(Agent agent) {
+    if (agent == null) {
+      return KnowledgeScope.empty();
+    }
+    KnowledgeScope inherited = agent.categoryId() == null ? KnowledgeScope.empty()
+        : categories.find(agent.categoryId()).map(c -> c.scopeWithLabels()).orElse(KnowledgeScope.empty());
+    return agent.knowledgeScope().over(inherited);
   }
 
   /**
@@ -637,12 +734,16 @@ public class AgentService {
         MessageParam.builder().role(MessageParam.Role.USER).contentOfBlockParams(results).build(), display, null);
   }
 
-  /** 사용자 메시지 본문 — 조건, 규칙 컨텍스트, (필요하면) 현재 산출물 상태, 요청 */
-  static String userContent(String text, String conditions, String contextBlock, String documentState) {
+  /** 사용자 메시지 본문 — 조건, 규칙 컨텍스트, 근거 지식, (필요하면) 현재 산출물 상태, 요청 */
+  static String userContent(String text, String conditions, String contextBlock, String knowledgeBlock,
+      String documentState) {
     StringBuilder sb = new StringBuilder();
     sb.append("<conditions>").append(conditions).append("</conditions>\n");
     if (contextBlock != null) {
       sb.append(contextBlock).append('\n');
+    }
+    if (knowledgeBlock != null) {
+      sb.append(knowledgeBlock).append('\n');
     }
     if (documentState != null) {
       sb.append(documentState).append('\n');

@@ -25,7 +25,26 @@ public interface AgentTool {
 
   Result run(JsonNode input, Context ctx);
 
-  record Context(UUID conversationId, UUID userMessageId, String requestText, Conditions conditions) {}
+  /**
+   * @param scopeLabelIds 에이전트 지식 범위 라벨 (null 이면 조건 칩 라벨) — labelIds 를 생략한 검색의 기본 필터
+   * @param retrievedRefs 이번 턴에 이미 &lt;retrieved_knowledge&gt; 로 붙인 ref — 도구 결과에서 뺀다
+   */
+  record Context(UUID conversationId, UUID userMessageId, String requestText, Conditions conditions,
+      java.util.List<UUID> scopeLabelIds, java.util.Set<String> retrievedRefs) {
+
+    public Context(UUID conversationId, UUID userMessageId, String requestText, Conditions conditions) {
+      this(conversationId, userMessageId, requestText, conditions, null, java.util.Set.of());
+    }
+
+    /** labelIds 생략 시 기본 라벨 */
+    public java.util.List<UUID> defaultLabelIds() {
+      return scopeLabelIds != null ? scopeLabelIds : conditions().labelIds();
+    }
+
+    public boolean alreadyRetrieved(UUID chunkId) {
+      return retrievedRefs != null && retrievedRefs.contains("chunk:" + chunkId);
+    }
+  }
 
   /**
    * @param content 모델에 돌려줄 결과 (JSON 문자열)

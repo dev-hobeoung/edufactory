@@ -1,6 +1,8 @@
 import clsx from 'clsx';
 import { useState } from 'react';
-import type { AppliedRule, Conditions, Label, ToolStep, Turn } from '../../api/types';
+import { Link } from 'react-router-dom';
+import type { AppliedRule, Conditions, Label, RetrievedItem, ToolStep, Turn } from '../../api/types';
+import { DifficultyChip, OriginChip } from '../../components/knowledge';
 import { Chip, Spinner } from '../../components/ui';
 import { CREATIVITY_LEVELS, OUTPUT_KIND_LABEL, QUESTION_TYPE_LABEL } from '../../lib/labels';
 import { pct } from '../../lib/format';
@@ -55,6 +57,57 @@ export function ContextChip({ rules }: { rules: AppliedRule[] }) {
               <span className="text-slate-400 tabular-nums">
                 자료 {r.materialCount} · 검색 {r.chunkCount} · {r.chars.toLocaleString()}자
               </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** "근거 지식 n건 적용" — 펼치면 출처·난이도·점수별 목록 */
+export function KnowledgePill({ items }: { items: RetrievedItem[] }) {
+  const [open, setOpen] = useState(false);
+  if (items.length === 0) return null;
+  return (
+    <div className="w-fit max-w-full">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 rounded-full px-2.5 py-1"
+      >
+        <span aria-hidden>◇</span>근거 지식 {items.length}건 적용
+        <span aria-hidden className="text-sky-400">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && (
+        <ul className="mt-1.5 bg-white border border-sky-100 rounded-xl px-3 py-2 space-y-1.5 text-xs text-slate-600">
+          {items.map((it, i) => (
+            <li key={`${it.ref}-${i}`} className="flex gap-2 items-start">
+              <span className="shrink-0 pt-px">
+                {it.pinned ? <Chip className="bg-indigo-50 text-indigo-700">에이전트 메모</Chip> : <OriginChip origin={it.origin} />}
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="font-medium text-slate-700">
+                  {it.materialId ? (
+                    <Link to={`/materials/${it.materialId}`} className="hover:text-indigo-700">
+                      {it.materialTitle}
+                    </Link>
+                  ) : (
+                    it.materialTitle
+                  )}
+                </span>
+                {it.position && <span className="text-slate-400"> {it.position}</span>}
+                {it.excerpt && <span className="block text-slate-400 truncate" title={it.excerpt}>{it.excerpt}</span>}
+              </span>
+              {it.difficulty && (
+                <span className="shrink-0">
+                  <DifficultyChip difficulty={it.difficulty} />
+                </span>
+              )}
+              <span className="tabular-nums text-slate-400 shrink-0 w-10 text-right">{it.score.toFixed(2)}</span>
             </li>
           ))}
         </ul>
@@ -147,7 +200,12 @@ export function TurnView({
   const hasText = turn.text.trim().length > 0;
   return (
     <div className="space-y-2.5">
-      <ContextChip rules={turn.context ?? []} />
+      {((turn.context ?? []).length > 0 || (turn.knowledge ?? []).length > 0) && (
+        <div className="flex flex-wrap gap-1.5 items-start">
+          <ContextChip rules={turn.context ?? []} />
+          <KnowledgePill items={turn.knowledge ?? []} />
+        </div>
+      )}
       {turn.thinking && <Thinking text={turn.thinking} live={live && !hasText && turn.tools.length === 0} />}
       {turn.tools.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 space-y-1.5 w-fit max-w-full">

@@ -130,10 +130,15 @@ public class ContextRuleService {
 
   /** 지금 요청에 맞는 규칙들의 블록 */
   public Result apply(Conditions conditions, String requestText) {
+    return apply(conditions, requestText, null, null);
+  }
+
+  /** 에이전트·카테고리 조건까지 평가 */
+  public Result apply(Conditions conditions, String requestText, UUID agentId, UUID categoryId) {
     List<ContextRule.Applied> applied = new ArrayList<>();
     StringBuilder block = new StringBuilder();
     for (ContextRule rule : list()) {
-      if (!rule.enabled() || !RuleMatcher.matches(rule.condition(), conditions, requestText)) {
+      if (!rule.enabled() || !RuleMatcher.matches(rule.condition(), conditions, requestText, agentId, categoryId)) {
         continue;
       }
       Rendered r = render(rule, requestText);

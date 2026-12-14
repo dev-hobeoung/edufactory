@@ -16,7 +16,7 @@ class ItemAnalyzerTest {
   private static SearchService.Hit hit(double similarity, int n, double rate) {
     Chunk c = new Chunk(UUID.randomUUID(), UUID.randomUUID(), 1, "QUESTION", null, "1번", "1", null, "x", List.of(),
         null, null, 1.0, List.of(), null, null, List.of(), true,
-        Json.read("{\"n\":" + n + ",\"avgRate\":" + rate + "}"));
+        Json.read("{\"n\":" + n + ",\"avgRate\":" + rate + "}"), null);
     return new SearchService.Hit(c, c.materialId(), "시험", List.of(), similarity);
   }
 

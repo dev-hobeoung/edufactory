@@ -1,5 +1,18 @@
 import { useState } from 'react';
-import type { ChunkType, ContextRuleInput, Label, MaterialSummary, OutputKind, QuestionType, RuleClause, RuleField, RuleOp } from '../../api/types';
+import type {
+  AgentSummary,
+  Category,
+  ChunkType,
+  ContextRuleInput,
+  Label,
+  MaterialSummary,
+  OutputKind,
+  QuestionType,
+  RuleClause,
+  RuleField,
+  RuleOp,
+} from '../../api/types';
+import { agentTitle } from '../../components/agents';
 import { LabelPicker, MaterialPicker, MultiToggle, TagInput } from '../../components/pickers';
 import { Button, Field, Segmented, Toggle, inputClass, textareaClass } from '../../components/ui';
 import {
@@ -14,6 +27,7 @@ import {
   RULE_OP_LABEL,
   TEXT_FIELDS,
 } from '../../lib/labels';
+import { useAgents, useCategories } from '../../lib/queries';
 
 export const EMPTY_RULE: ContextRuleInput = {
   name: '',
@@ -27,7 +41,13 @@ export const EMPTY_RULE: ContextRuleInput = {
 const TEXT_OP_LABEL: Record<RuleOp, string> = { any: '하나라도 들어 있음', all: '모두 들어 있음', none: '하나도 없음' };
 
 /** 조건 한 줄을 사람이 읽는 문장으로 */
-export function describeClause(c: RuleClause, labels: Label[], materials: MaterialSummary[]): string {
+export function describeClause(
+  c: RuleClause,
+  labels: Label[],
+  materials: MaterialSummary[],
+  agents: AgentSummary[] = [],
+  categories: Category[] = [],
+): string {
   const names = c.values.map((v) => {
     switch (c.field) {
       case 'labels': {
@@ -40,12 +60,37 @@ export function describeClause(c: RuleClause, labels: Label[], materials: Materi
         return OUTPUT_KIND_LABEL[v as OutputKind] ?? v;
       case 'questionTypes':
         return QUESTION_TYPE_LABEL[v as QuestionType] ?? v;
+      case 'agent': {
+        const a = agents.find((x) => x.id === v);
+        return a ? agentTitle(a.seq, a.name) : '(삭제된 에이전트)';
+      }
+      case 'category':
+        return categories.find((x) => x.id === v)?.name ?? '(삭제된 카테고리)';
       default:
         return `"${v}"`;
     }
   });
   const opLabel = TEXT_FIELDS.includes(c.field) ? TEXT_OP_LABEL[c.op] : RULE_OP_LABEL[c.op];
   return `${RULE_FIELD_LABEL[c.field]}: ${names.join(', ') || '(값 없음)'} — ${opLabel}`;
+}
+
+function AgentValues({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const { data: agents = [] } = useAgents();
+  if (agents.length === 0) return <div className="text-xs text-slate-400 py-1">에이전트가 없습니다.</div>;
+  return (
+    <MultiToggle
+      label="에이전트"
+      value={value}
+      options={[...agents].sort((a, b) => a.seq - b.seq).map((a) => ({ value: a.id, label: agentTitle(a.seq, a.name) }))}
+      onChange={onChange}
+    />
+  );
+}
+
+function CategoryValues({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const { data: categories = [] } = useCategories();
+  if (categories.length === 0) return <div className="text-xs text-slate-400 py-1">카테고리가 없습니다.</div>;
+  return <MultiToggle label="카테고리" value={value} options={categories.map((c) => ({ value: c.id, label: c.name }))} onChange={onChange} />;
 }
 
 function ClauseValues({ clause, onChange }: { clause: RuleClause; onChange: (values: string[]) => void }) {
@@ -72,6 +117,10 @@ function ClauseValues({ clause, onChange }: { clause: RuleClause; onChange: (val
           onChange={onChange}
         />
       );
+    case 'agent':
+      return <AgentValues value={clause.values} onChange={onChange} />;
+    case 'category':
+      return <CategoryValues value={clause.values} onChange={onChange} />;
     default:
       return (
         <TagInput

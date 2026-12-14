@@ -1,11 +1,24 @@
 import { getToken, handleUnauthorized } from './auth';
 import type {
+  ActivateResult,
+  AgentCreateInput,
+  AgentDetail,
+  AgentPatch,
+  AgentQuery,
+  AgentSummary,
+  AssembledPreview,
+  Category,
+  CategoryInput,
   ChunkInput,
   Chunk,
   Conditions,
+  ContextDetail,
   ContextRule,
   ContextRuleInput,
+  ContextTree,
+  ContextVersion,
   ConversationSummary,
+  DiffLine,
   DocPayload,
   DocumentDetail,
   DocumentStatus,
@@ -15,7 +28,14 @@ import type {
   ExamStat,
   ExamSummary,
   ImportResult,
+  InsightItem,
+  InsightItemQuery,
+  InsightLabelQuery,
+  InsightLabelRate,
   ItemStat,
+  KnowledgeSearchInput,
+  KnowledgeSearchResult,
+  KnowledgeStats,
   Label,
   LabelInput,
   LoginResult,
@@ -23,7 +43,11 @@ import type {
   MaterialPatch,
   MaterialQuery,
   MaterialSummary,
+  Memo,
+  MemoInput,
+  MemoPatch,
   OutputKind,
+  RawContext,
   RulePreview,
   ScoreEntries,
   ScoreEntriesInput,
@@ -157,7 +181,18 @@ export const api = {
   // 2. 자료
   materials: (q: MaterialQuery = {}) =>
     request<MaterialSummary[]>('/materials', {
-      query: { q: q.q, labelIds: csv(q.labelIds), kind: q.kind, exam: q.exam ? true : undefined, status: q.status },
+      query: {
+        q: q.q,
+        labelIds: csv(q.labelIds),
+        kind: q.kind,
+        exam: q.exam ? true : undefined,
+        status: q.status,
+        origin: q.origin,
+        yearFrom: q.yearFrom,
+        yearTo: q.yearTo,
+        level: q.level,
+        excluded: q.excluded ? true : undefined,
+      },
     }),
   uploadMaterial: (input: UploadInput) => {
     const form = new FormData();
@@ -169,6 +204,10 @@ export const api = {
     if (input.labelIds.length) form.append('labelIds', input.labelIds.join(','));
     form.append('isExam', String(input.isExam));
     form.append('autoLabel', String(input.autoLabel));
+    if (input.origin) form.append('origin', input.origin);
+    if (input.examYear !== null) form.append('examYear', String(input.examYear));
+    form.append('difficultyMode', input.difficultyMode);
+    if (input.difficultyMode === 'MANUAL' && input.difficultyManual) form.append('difficultyManual', input.difficultyManual);
     return request<MaterialSummary>('/materials', { method: 'POST', form });
   },
   material: (id: string) => request<MaterialDetail>(`/materials/${id}`),
@@ -209,8 +248,8 @@ export const api = {
     request<RulePreview>('/context-rules/preview', { method: 'POST', body: { conditions, text } }),
 
   // 5. 작업실
-  conversations: (q?: string, archived = false) =>
-    request<ConversationSummary[]>('/conversations', { query: { q, archived } }),
+  conversations: (q?: string, archived = false, agentId?: string | null) =>
+    request<ConversationSummary[]>('/conversations', { query: { q, archived, agentId } }),
   createConversation: (body: { title?: string; conditions?: Conditions }) =>
     request<ConversationSummary>('/conversations', { method: 'POST', body }),
   updateConversation: (id: string, body: { title?: string; archived?: boolean; conditions?: Conditions }) =>
@@ -240,4 +279,72 @@ export const api = {
   saveSettings: (body: Settings) => request<Settings>('/settings', { method: 'PUT', body }),
   usage: () => request<Usage>('/usage'),
   systemStatus: () => request<SystemStatus>('/system/status'),
+
+  // 8. 에이전트
+  agents: (q: AgentQuery = {}) =>
+    request<AgentSummary[]>('/agents', { query: { status: q.status, q: q.q, categoryId: q.categoryId, type: q.type } }),
+  createAgent: (body: AgentCreateInput) =>
+    request<AgentDetail & { firstSessionId: string | null }>('/agents', { method: 'POST', body }),
+  agent: (id: string) => request<AgentDetail>(`/agents/${id}`),
+  updateAgent: (id: string, body: AgentPatch) => request<AgentDetail>(`/agents/${id}`, { method: 'PATCH', body }),
+  deleteAgent: (id: string) => request<void>(`/agents/${id}`, { method: 'DELETE' }),
+  agentContext: (id: string) => request<AssembledPreview>(`/agents/${id}/context`),
+  agentContextRaw: (id: string) => request<RawContext>(`/agents/${id}/context/raw`),
+  createSession: (agentId: string, body: { title?: string; conditions?: Conditions } = {}) =>
+    request<ConversationSummary>(`/agents/${agentId}/sessions`, { method: 'POST', body }),
+  memos: (agentId: string) => request<Memo[]>(`/agents/${agentId}/memos`),
+  createMemo: (agentId: string, body: MemoInput) => request<Memo>(`/agents/${agentId}/memos`, { method: 'POST', body }),
+  updateMemo: (agentId: string, memoId: string, body: MemoPatch) =>
+    request<Memo>(`/agents/${agentId}/memos/${memoId}`, { method: 'PATCH', body }),
+  deleteMemo: (agentId: string, memoId: string) => request<void>(`/agents/${agentId}/memos/${memoId}`, { method: 'DELETE' }),
+  importMemos: (agentId: string, fromAgentId: string) =>
+    request<Memo[]>(`/agents/${agentId}/memos/import`, { method: 'POST', body: { fromAgentId } }),
+
+  // 9. 카테고리
+  categories: () => request<Category[]>('/categories'),
+  createCategory: (body: CategoryInput) => request<Category>('/categories', { method: 'POST', body }),
+  updateCategory: (id: string, body: CategoryInput) => request<Category>(`/categories/${id}`, { method: 'PATCH', body }),
+  deleteCategory: (id: string) => request<void>(`/categories/${id}`, { method: 'DELETE' }),
+
+  // 10. 컨텍스트 계층
+  contexts: () => request<ContextTree>('/contexts'),
+  context: (id: string) => request<ContextDetail>(`/contexts/${id}`),
+  contextVersion: (id: string, version: number) => request<ContextVersion>(`/contexts/${id}/versions/${version}`),
+  createContextVersion: (id: string, body: { content: string; changeNote?: string | null }) =>
+    request<ContextVersion>(`/contexts/${id}/versions`, { method: 'POST', body }),
+  activateContextVersion: (id: string, version: number) =>
+    request<ActivateResult>(`/contexts/${id}/versions/${version}/activate`, { method: 'POST' }),
+  reactivateContextVersion: (id: string, version: number) =>
+    request<ActivateResult>(`/contexts/${id}/versions/${version}/reactivate`, { method: 'POST' }),
+  contextDiff: (id: string, from: number, to: number) =>
+    request<{ lines: DiffLine[] }>(`/contexts/${id}/diff`, { query: { from, to } }),
+  previewTokens: (content: string) => request<{ tokens: number }>('/contexts/preview-tokens', { method: 'POST', body: { content } }),
+  absorbRule: (contextId: string, ruleId: string) =>
+    request<ContextDetail>(`/contexts/${contextId}/absorb-rule`, { method: 'POST', body: { ruleId } }),
+
+  // 11. 지식베이스
+  knowledgeStats: () => request<KnowledgeStats>('/knowledge/stats'),
+  knowledgeSearch: (body: KnowledgeSearchInput) => request<KnowledgeSearchResult>('/knowledge/search', { method: 'POST', body }),
+  knowledgeRecompute: (materialId?: string) =>
+    request<void>('/knowledge/recompute', { method: 'POST', body: materialId ? { materialId } : {} }),
+
+  // 12. 데이터 탐색
+  insightLabels: (q: InsightLabelQuery = {}) =>
+    request<InsightLabelRate[]>('/insights/labels', {
+      query: { labelIds: csv(q.labelIds), categoryId: q.categoryId, yearFrom: q.yearFrom, yearTo: q.yearTo },
+    }),
+  insightItems: (q: InsightItemQuery = {}) =>
+    request<InsightItem[]>('/insights/items', {
+      query: {
+        labelIds: csv(q.labelIds),
+        rateMin: q.rateMin,
+        rateMax: q.rateMax,
+        minDiscrimination: q.minDiscrimination,
+        minN: q.minN,
+        sort: q.sort,
+        limit: q.limit,
+      },
+    }),
+  insightExams: (labelIds?: string[]) => request<ExamSummary[]>('/insights/exams', { query: { labelIds: csv(labelIds) } }),
+  insightExam: (materialId: string) => request<ExamDetail>(`/insights/exams/${materialId}`),
 };

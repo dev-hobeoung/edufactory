@@ -38,8 +38,12 @@ public class MaterialController {
   @GetMapping("/materials")
   public List<MaterialSummary> list(@RequestParam(required = false) String q,
       @RequestParam(required = false) String labelIds, @RequestParam(required = false) String kind,
-      @RequestParam(required = false) Boolean exam, @RequestParam(required = false) String status) {
-    return repo.list(new MaterialRepository.Filter(q, uuids(labelIds), kind, exam, status));
+      @RequestParam(required = false) Boolean exam, @RequestParam(required = false) String status,
+      @RequestParam(required = false) String origin, @RequestParam(required = false) Integer yearFrom,
+      @RequestParam(required = false) Integer yearTo, @RequestParam(required = false) String level,
+      @RequestParam(required = false) Boolean excluded) {
+    return repo.list(new MaterialRepository.Filter(q, uuids(labelIds), kind, exam, status, origin, yearFrom, yearTo,
+        level, excluded));
   }
 
   @PostMapping(value = "/materials", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -47,9 +51,11 @@ public class MaterialController {
       @RequestParam(required = false) String text, @RequestParam(required = false) String title,
       @RequestParam(required = false) String kind, @RequestParam(required = false) String description,
       @RequestParam(required = false) String labelIds, @RequestParam(defaultValue = "false") boolean isExam,
-      @RequestParam(defaultValue = "true") boolean autoLabel) throws IOException {
+      @RequestParam(defaultValue = "true") boolean autoLabel, @RequestParam(required = false) String origin,
+      @RequestParam(required = false) Integer examYear, @RequestParam(required = false) String difficultyMode,
+      @RequestParam(required = false) String difficultyManual) throws IOException {
     return service.upload(new MaterialService.Upload(file, text, title, kind, description, uuids(labelIds), isExam,
-        autoLabel));
+        autoLabel, origin, examYear, difficultyMode, difficultyManual));
   }
 
   @GetMapping("/materials/{id}")
